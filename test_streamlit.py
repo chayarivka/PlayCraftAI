@@ -66,6 +66,67 @@ class StreamlitWorkflowTests(unittest.TestCase):
     def markup(self) -> str:
         return "\n".join(node.proto.body for node in self.app.get("html"))
 
+    def assert_language_round_trip(self, english, hebrew):
+        for locale, direction, expected in (("he", "rtl", hebrew), ("en", "ltr", english)):
+            with self.subTest(locale=locale, screen=english):
+                self.app.selectbox(key="ui_language").select(locale).run()
+                self.assertFalse(self.app.exception)
+                self.assertEqual(self.app.session_state.ui_language, locale)
+                self.assertIn(f"direction: {direction}", self.markup())
+                self.assertIn(expected, self.markup())
+
+    def test_transparent_header_allows_pointer_events_through(self):
+        self.assertRegex(
+            self.markup(),
+            r'\[data-testid="stHeader"\]\s*\{[^}]*pointer-events:\s*none\s*;',
+        )
+
+    def test_language_round_trip_preserves_workflow(self):
+        self.assert_language_round_trip("Small moments.", "רגעים קטנים.")
+        self.click("create_game")
+        for step, (english, hebrew) in enumerate((
+            ("Audience", "קהל יעד"), ("Game content", "תוכן המשחק"),
+            ("Design", "עיצוב"), ("Summary", "סיכום"),
+        )):
+            if step == 0:
+                self.app.number_input(key="participants").set_value(12).run()
+            elif step == 1:
+                self.app.text_input(key="title").input(DRAFT.title)
+                self.app.number_input(key="card_count").set_value(1).run()
+            elif step == 2:
+                self.app.radio(key="theme").set_value("fun").run()
+            draft = self.app.session_state.draft.copy()
+            self.assert_language_round_trip(
+                f'<h1 class="wizard-title">{english}</h1>',
+                f'<h1 class="wizard-title">{hebrew}</h1>',
+            )
+            self.assertEqual(self.app.session_state.wizard_step, step)
+            self.assertEqual(self.app.session_state.draft, draft)
+            if step < 3:
+                self.click("next")
+        self.agent.start_game.assert_not_called()
+
+        self.click("generate")
+        request = self.app.session_state.request
+        self.assert_language_round_trip("Review your game", "סקירת המשחק")
+        self.assertEqual(self.app.session_state.game, DRAFT)
+        self.assertEqual(self.app.session_state.status, "review")
+        self.agent.review_game.assert_not_called()
+        self.assert_no_export()
+
+        self.approve()
+        self.click("export")
+        self.assert_language_round_trip("Ready to play", "מוכנים לשחק")
+        self.assertEqual(self.app.session_state.game, DRAFT)
+        self.assertEqual(self.app.session_state.request, request)
+        self.assertEqual(self.app.session_state.thread_id, "test-thread")
+        self.assertTrue(self.app.session_state.approved)
+        self.assertEqual(self.app.session_state.pdf_bytes, b"%PDF-test")
+        self.assertTrue(self.app.get("download_button"))
+        self.agent.start_game.assert_called_once()
+        self.agent.review_game.assert_called_once()
+        self.pdf.assert_called_once()
+
     def assert_no_export(self):
         self.assertFalse(any(button.key == "export" for button in self.app.button))
         self.assertFalse(self.app.get("download_button"))
