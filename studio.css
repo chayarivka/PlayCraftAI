@@ -5,7 +5,8 @@
     color: var(--brown);
     color-scheme: light;
 }
-[data-testid="stHeader"] { background: transparent; }
+/* The fixed Streamlit header overlaps the studio bar while its toolbar is hidden. */
+[data-testid="stHeader"] { background: transparent; pointer-events: none; }
 [data-testid="stToolbar"] { visibility: hidden; }
 [data-testid="stMainBlockContainer"] {
     max-width: 76rem;
