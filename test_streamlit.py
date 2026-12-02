@@ -47,10 +47,16 @@ class StreamlitWorkflowTests(unittest.TestCase):
         self.assertFalse(self.app.exception)
 
     def generate(self):
-        self.app.text_input(key="title").input("  Garden quiz  ")
-        self.app.number_input(key="card_count").set_value(1)
-        self.app.selectbox(key="theme").select("fun")
-        self.submit("Generate game")
+        if self.app.session_state.status == "landing":
+            self.click("create_game")
+        if self.app.session_state.wizard_step == 0:
+            self.click("next")
+            self.app.text_input(key="title").input("  Garden quiz  ")
+            self.app.number_input(key="card_count").set_value(1)
+            self.click("next")
+            self.app.radio(key="theme").set_value("fun")
+            self.click("next")
+        self.click("generate")
 
     def approve(self):
         self.agent.review_game.return_value = {"game": DRAFT, "approved": True}
@@ -65,27 +71,75 @@ class StreamlitWorkflowTests(unittest.TestCase):
         self.assertFalse(self.app.get("download_button"))
         self.pdf.assert_not_called()
 
-    def test_startup_and_hebrew_form(self):
-        self.assertEqual(self.app.title[0].value, "PlayCraftAI")
-        all_inputs = [*self.app.text_input, *self.app.text_area, *self.app.number_input, *self.app.selectbox]
-        self.assertTrue(set(GameRequest.model_fields).issubset({widget.key for widget in all_inputs}))
-        for theme in ("Elegant", "Fun", "Classic"):
-            self.assertIn(theme, self.markup())
+    def test_landing_and_hebrew_navigation(self):
+        for text in ("PlayCraft AI", "THE ART OF PLAY.", "Small moments.", "Trivia", "Riddle", "Task", "Mixed"):
+            self.assertIn(text, self.markup())
         self.app.selectbox(key="ui_language").select("he").run()
         self.assertFalse(self.app.exception)
-        self.assertEqual(self.app.text_input(key="title").label, "שם המשחק")
+        self.assertIn("רגעים קטנים. חוויות בלתי נשכחות.", self.markup())
         self.assertIn("direction: rtl", self.markup())
+        self.click("create_game")
+        self.assertEqual(self.app.selectbox(key="audience").label, "קהל יעד")
+        self.click("next")
+        self.assertEqual(self.app.text_input(key="title").label, "שם המשחק")
+        self.assertEqual(self.app.selectbox(key="language").value, "he")
         self.agent.start_game.assert_not_called()
         self.assert_no_export()
 
-    def test_invalid_form_never_calls_agent(self):
-        self.app.text_input(key="title").input("   ")
-        self.submit("Generate game")
-        self.assertIn("Enter a game title", self.app.error[0].value)
-        self.app.text_input(key="title").input("Garden quiz")
+    def test_all_four_steps_preserve_values_across_edits_and_reruns(self):
+        self.click("create_game")
+        visited = set()
+        for step, name in enumerate(("Audience", "Game content", "Design", "Summary")):
+            self.assertEqual(self.app.session_state.wizard_step, step)
+            self.assertIn(f'<h1 class="wizard-title">{name}</h1>', self.markup())
+            visited.update(widget.key for widget in [
+                *self.app.text_input, *self.app.text_area, *self.app.number_input,
+                *self.app.selectbox, *self.app.radio,
+            ])
+            if step == 0:
+                self.app.selectbox(key="audience").select("camp")
+                self.app.number_input(key="participants").set_value(18)
+            elif step == 1:
+                self.app.text_input(key="title").input("Garden quiz")
+                self.app.text_area(key="additional_info").input("Include local plants.")
+                self.app.selectbox(key="language").select("he")
+            elif step == 2:
+                for theme in ("Elegant", "Fun", "Classic"):
+                    self.assertIn(theme, self.markup())
+                self.app.radio(key="theme").set_value("classic")
+            else:
+                break
+            self.click("next")
+        self.assertTrue(set(GameRequest.model_fields).issubset(visited))
+        for value in ("Garden quiz", "Camp", "18", "Hebrew", "Classic", "Include local plants."):
+            self.assertIn(value, self.markup())
+        self.click("edit_content")
+        self.assertEqual(self.app.text_input(key="title").value, "Garden quiz")
+        self.click("previous")
+        self.assertEqual(self.app.selectbox(key="audience").value, "camp")
+        self.assertEqual(self.app.number_input(key="participants").value, 18)
+        self.click("next")
+        self.app.selectbox(key="ui_language").select("he").run()
+        self.assertEqual(self.app.text_input(key="title").value, "Garden quiz")
+        self.assertEqual(self.app.selectbox(key="language").value, "he")
+        self.click("next")
+        self.assertEqual(self.app.radio(key="theme").value, "classic")
+        self.click("next")
+        self.assertIn("Include local plants.", self.markup())
+        self.agent.start_game.assert_not_called()
+
+    def test_invalid_steps_never_call_agent(self):
+        self.click("create_game")
         self.app.number_input(key="min_age").set_value(14)
-        self.submit("Generate game")
+        self.click("next")
         self.assertIn("Minimum age", self.app.error[0].value)
+        self.assertEqual(self.app.session_state.wizard_step, 0)
+        self.app.number_input(key="min_age").set_value(8)
+        self.click("next")
+        self.app.text_input(key="title").input("   ")
+        self.click("next")
+        self.assertIn("Enter a game title", self.app.error[0].value)
+        self.assertEqual(self.app.session_state.wizard_step, 1)
         self.agent.start_game.assert_not_called()
 
     def test_preview_and_unrelated_reruns(self):
@@ -131,6 +185,8 @@ class StreamlitWorkflowTests(unittest.TestCase):
         self.click("approve")
         self.agent.review_game.assert_called_with("test-thread", approved=True, feedback="")
         self.assertTrue(self.app.session_state.approved)
+        self.assertIn("Ready to play", self.markup())
+        self.assertIn(REVISION.title, self.markup())
         self.assertFalse(self.app.get("download_button"))
         self.click("export")
         self.pdf.assert_called_once_with(REVISION, self.app.session_state.request, True)
@@ -142,6 +198,8 @@ class StreamlitWorkflowTests(unittest.TestCase):
         self.assertEqual(self.agent.review_game.call_count, 3)
         self.click("new_game")
         self.assertFalse(self.app.session_state.approved)
+        self.assertEqual(self.app.session_state.wizard_step, 0)
+        self.assertEqual(self.app.selectbox(key="audience").value, "family")
         for name in ("thread_id", "game", "request", "pdf_bytes"):
             self.assertIsNone(self.app.session_state[name])
         self.assertFalse(self.app.get("download_button"))
