@@ -10,7 +10,7 @@ from services import pdf_service
 
 from studio_ui import (
     STAGES, brand_header, card_motion, landing, progress, request_summary,
-    success_panel, theme_gallery, theme_style, translate,
+    screen_content, success_panel, theme_gallery, theme_style, translate,
 )
 
 
@@ -102,25 +102,26 @@ def request_wizard() -> None:
     values = state.draft
     progress(step)
     with st.container(key="wizard"):
-        st.html(f'<h1 class="wizard-title">{translate(stage + "_step")}</h1>'
-                f'<p class="wizard-description">{translate(stage + "_detail")}</p>')
-        if stage == "summary":
-            request_summary(REQUEST_FIELDS, values)
-            for index, column in enumerate(st.columns(3)):
-                label = translate("edit", step=translate(STAGES[index] + "_step"))
-                if column.button(label, key=f"edit_{STAGES[index]}"):
-                    move_to_step(index)
-        else:
-            if stage == "design":
-                theme_gallery()
-            for row in STEP_FIELDS[step]:
-                if len(row) == 1:
-                    name = row[0]
-                    values[name] = request_widget(name, values[name])
-                else:
-                    for column, name in zip(st.columns(len(row)), row):
-                        with column:
-                            values[name] = request_widget(name, values[name])
+        with screen_content(stage):
+            st.html(f'<h1 class="wizard-title">{translate(stage + "_step")}</h1>'
+                    f'<p class="wizard-description">{translate(stage + "_detail")}</p>')
+            if stage == "summary":
+                request_summary(REQUEST_FIELDS, values)
+                for index, column in enumerate(st.columns(3)):
+                    label = translate("edit", step=translate(STAGES[index] + "_step"))
+                    if column.button(label, key=f"edit_{STAGES[index]}"):
+                        move_to_step(index)
+            else:
+                if stage == "design":
+                    theme_gallery()
+                for row in STEP_FIELDS[step]:
+                    if len(row) == 1:
+                        name = row[0]
+                        values[name] = request_widget(name, values[name])
+                    else:
+                        for column, name in zip(st.columns(len(row)), row):
+                            with column:
+                                values[name] = request_widget(name, values[name])
         with st.container(key="wizard_nav"):
             previous, forward = st.columns(2)
             if step and previous.button(translate("previous"), key="previous"):
@@ -280,20 +281,22 @@ def main() -> None:
         if state.status != "setup":
             st.button(translate("new"), key="new_game", on_click=start_wizard)
     elif state.status == "review":
-        game_preview(state.game, state.request)
+        with screen_content("review"):
+            game_preview(state.game, state.request)
         with st.container(key="review_actions"):
             review_controls()
         st.button(translate("new"), key="new_game", on_click=start_wizard)
     elif state.status == "approved" and state.approved is True:
-        success_panel(state.game.title)
-        with st.container(key="approved_actions"):
-            request_summary(("game_type", "card_count", "duration_minutes", "theme"),
-                            state.request.model_dump())
-            export, create = st.columns(2)
-            with export:
-                export_controls()
-            create.button(translate("another"), key="new_game", on_click=start_wizard)
-        game_preview(state.game, state.request)
+        with screen_content("approved"):
+            success_panel(state.game.title)
+            with st.container(key="approved_actions"):
+                request_summary(("game_type", "card_count", "duration_minutes", "theme"),
+                                state.request.model_dump())
+                export, create = st.columns(2)
+                with export:
+                    export_controls()
+                create.button(translate("another"), key="new_game", on_click=start_wizard)
+            game_preview(state.game, state.request)
 
 
 if __name__ == "__main__":

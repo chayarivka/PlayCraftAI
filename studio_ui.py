@@ -238,6 +238,11 @@ def landing() -> bool:
     return create
 
 
+def screen_content(screen: str):
+    # A new screen mounts a new block. Widget reruns keep the current block mounted.
+    return st.container(key=f"studio_enter_{screen}")
+
+
 def progress(current: int) -> None:
     items = "".join(
         f'<li class="{("current" if index == current else "done" if index < current else "pending")}"'
