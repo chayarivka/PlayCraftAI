@@ -158,6 +158,14 @@
 .stApp .wizard-title, .stApp .preview-title { font-size: clamp(2rem, 4vw, 3.15rem); text-wrap: balance; overflow-wrap: anywhere; }
 .stApp .wizard-description { margin: .45rem 0 .5rem; }
 .st-key-wizard, .st-key-review_actions, .st-key-approved_actions { box-shadow: var(--shadow); background: color-mix(in srgb, var(--beige) 18%, var(--cream)); }
+@media (prefers-reduced-motion: no-preference) {
+    [class*="st-key-studio_enter_"] { animation: studio-enter 350ms ease-out; }
+}
+@keyframes studio-enter {
+    from { opacity: .72; transform: translateY(10px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
 .st-key-wizard_nav { padding-block-start: .75rem; border-top: 1px solid var(--gold); }
 
 .theme-sample, .game-card {
@@ -228,8 +236,7 @@
     background: radial-gradient(ellipse at 50% 0%, var(--beige), var(--cream) 80%);
     padding-block: 2rem;
 }
-.approval-panel .studio-icon { display: block; margin: 0 auto; width: 3.6rem; height: 3.6rem; animation: seal-in .5s ease-out both; }
-@keyframes seal-in { from { opacity: .3; transform: scale(.85); } to { opacity: 1; transform: scale(1); } }
+.approval-panel .studio-icon { display: block; margin: 0 auto; width: 3.6rem; height: 3.6rem; }
 .stApp .approval-panel h1 { font-size: clamp(2rem, 4vw, 3.2rem); overflow-wrap: anywhere; }
 .approval-panel .approval-title { margin-block: .7rem .3rem; font-weight: 650; }
 
