@@ -43,8 +43,8 @@ LABELS = {
     "blank": ("Enter a game title.", "יש להזין שם למשחק."),
     "ages": ("Minimum age must be at most maximum age.", "הגיל המינימלי חייב להיות קטן מהגיל המקסימלי או שווה לו."),
     "invalid_form": ("Check the request fields and try again.", "יש לבדוק את פרטי הבקשה ולנסות שוב."),
-    "generating": ("Creating your game…", "המשחק בהכנה…"),
-    "revising": ("Updating your game…", "המשחק מתעדכן…"),
+    "loading_title": ("Your game is coming to life...", "המשחק שלכם מקבל חיים..."),
+    "loading_detail": ("Creating a special experience for you", "יוצרים עבורכם חוויה מיוחדת"),
     "approving": ("Confirming approval…", "האישור בתהליך…"),
     "configuration": ("Set OPENAI_API_KEY in the environment or .env, then try again.",
                       "יש להגדיר OPENAI_API_KEY בסביבה או בקובץ .env ולנסות שוב."),
@@ -281,8 +281,19 @@ def request_summary(fields: tuple[str, ...], values: dict[str, str | int]) -> No
     st.html(f'<dl class="request-summary">{"".join(entries)}</dl>')
 
 
-def card_motion() -> str:
-    return '<div class="card-motion" aria-hidden="true"><i></i><i></i><i>✧</i></div>'
+def loading_panel() -> str:
+    language = st.session_state.ui_language
+    direction = "rtl" if language == "he" else "ltr"
+    cards = "".join(
+        f'<span class="motion-card"><span>{symbol}</span></span>'
+        for symbol in ("✧", "?", "?", "?", "✧")
+    )
+    return (
+        f'<section class="loading-panel" role="status" lang="{language}" dir="{direction}">'
+        f'<div class="card-motion" aria-hidden="true">{cards}</div>'
+        f'<h1>{translate("loading_title")}</h1>'
+        f'<p>{translate("loading_detail")}</p></section>'
+    )
 
 
 def success_panel(title: str) -> None:
