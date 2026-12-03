@@ -88,7 +88,8 @@ class RecordingCanvas(Canvas):
         super().drawCentredString(x, y, text, **kwargs)
 
     def roundRect(self, x, y, width, height, radius, **kwargs):
-        self.cards.append((x, y, width, height, self._fillColorObj))
+        if kwargs.get("fill"):
+            self.cards.append((x, y, width, height, self._fillColorObj))
         super().roundRect(x, y, width, height, radius, **kwargs)
 
     def showPage(self):
@@ -130,8 +131,9 @@ class PdfTests(unittest.TestCase):
                 title="Trivia", instructions="Pick a card and answer the question.",
                 cards=cards,
             )
-            for theme, background in (
-                ("elegant", "#F8E8E3"), ("fun", "#E3F2FD"), ("classic", "#FFFFFF")
+            for theme, backgrounds in (
+                ("elegant", ("#F8E8E3",)), ("fun", ("#E3F2FD",)), ("classic", ("#FFFFFF",)),
+                ("royal", ("#142B29",)), ("bloom", ("#FBF7EE", "#F5E8E2", "#B9C5AB")),
             ):
                 for count in (1, 9, 10, 27):
                     with self.subTest(language=language, theme=theme, count=count):
@@ -139,8 +141,9 @@ class PdfTests(unittest.TestCase):
                             localized_game.model_copy(update={
                                 "cards": [cards[i % len(cards)] for i in range(count)]
                             }),
-                            request.model_copy(update={
-                                "language": language, "theme": theme, "card_count": count
+                            GameRequest.model_validate({
+                                **request.model_dump(), "language": language, "theme": theme,
+                                "card_count": count,
                             }),
                         )
                         grid_pages = ceil(count / 9)
@@ -151,11 +154,12 @@ class PdfTests(unittest.TestCase):
                             [0] + [min(9, count - i * 9) for i in range(grid_pages)]
                             + [0] * (answer_pages + 1),
                         )
-                        for page in pages[1:1 + grid_pages]:
+                        for page_index, page in enumerate(pages[1:1 + grid_pages]):
                             self.assertEqual(len({x for x, *_ in page.cards}), min(3, len(page.cards)))
                             self.assertEqual(len({y for _, y, *_ in page.cards}), ceil(len(page.cards) / 3))
-                            for x, y, width, height, fill in page.cards:
-                                self.assertEqual(fill, HexColor(background))
+                            for position, (x, y, width, height, fill) in enumerate(page.cards):
+                                index = page_index * 9 + position
+                                self.assertEqual(fill, HexColor(backgrounds[index % len(backgrounds)]))
                                 lines = [line for line in page.text
                                          if x < line.left < x + width and y < line.y < y + height]
                                 self.assertGreaterEqual(len(lines), 3)
@@ -171,25 +175,65 @@ class PdfTests(unittest.TestCase):
             card_type="trivia", content=question, options=[option, "Alternative"],
             answer=option, points=5,
         )
-        pages = self.render_pages(
-            game.model_copy(update={"cards": [card]}),
-            request.model_copy(update={"language": "en", "card_count": 1}),
+        for theme in ("elegant", "royal", "bloom"):
+            with self.subTest(theme=theme):
+                pages = self.render_pages(
+                    game.model_copy(update={"cards": [card]}),
+                    request.model_copy(update={"language": "en", "card_count": 1, "theme": theme}),
+                )
+                page = pages[1]
+                x, y, width, height, _ = page.cards[0]
+                for line in page.text:
+                    self.assertGreater(line.left, x)
+                    self.assertLess(line.right, x + width)
+                    self.assertGreater(line.y - line.size, y)
+                    self.assertLess(line.y + line.size, y + height)
+                body = page.text[1:-1]
+                self.assertLess(body[0].size, 13)
+                self.assertEqual(
+                    "".join(line.value.replace(" ", "") for line in body),
+                    (question + option + "Alternative").replace(" ", ""),
+                )
+                self.assertTrue(all(upper.y - lower.y >= lower.size
+                                    for upper, lower in zip(page.text, page.text[1:])))
+
+    def test_new_themes_fit_long_hebrew_card_with_four_choices(self):
+        card = GameCard(
+            card_type="trivia",
+            content=(
+                "צמח בגינה הקהילתית גדל לאט למרות שהוא מקבל מספיק אור ויש לו "
+                "מרחב לגדול. איזה שינוי יעזור לשורשים להתפתח בלי להשאיר את "
+                "האדמה רטובה מדי לאורך זמן? (10)"
+            ),
+            options=[
+                "להשקות היטב כשהשכבה העליונה של האדמה יבשה.",
+                "להשקות שוב בכל שעה, גם כשהאדמה עדיין רטובה.",
+                "לכסות את העציץ כדי שלא יגיע אוויר לשורשים.",
+                "להעביר את הצמח לארון חשוך למשך כל השבוע.",
+            ],
+            points=5,
         )
-        page = pages[1]
-        x, y, width, height, _ = page.cards[0]
-        for line in page.text:
-            self.assertGreater(line.left, x)
-            self.assertLess(line.right, x + width)
-            self.assertGreater(line.y - line.size, y)
-            self.assertLess(line.y + line.size, y + height)
-        body = page.text[1:-1]
-        self.assertLess(body[0].size, 13)
-        self.assertEqual(
-            "".join(line.value.replace(" ", "") for line in body),
-            (question + option + "Alternative").replace(" ", ""),
-        )
-        self.assertTrue(all(upper.y - lower.y >= lower.size
-                            for upper, lower in zip(page.text, page.text[1:])))
+        for theme in ("royal", "bloom"):
+            with self.subTest(theme=theme):
+                pages = self.render_pages(
+                    game.model_copy(update={"cards": [card]}),
+                    request.model_copy(update={"theme": theme, "card_count": 1}),
+                )
+                page = pages[1]
+                x, y, width, height, _ = page.cards[0]
+                heading, *body, points = page.text
+                self.assertGreaterEqual(len(body), 13)
+                for line in body:
+                    self.assertGreaterEqual(line.left, x + 12)
+                    self.assertLessEqual(line.right, x + width - 12)
+                    self.assertGreater(line.y, points.y)
+                if theme == "royal":
+                    separator = y + height - 45
+                    self.assertGreater(heading.y, separator)
+                    self.assertLess(body[0].y + body[0].size, separator)
+                else:
+                    self.assertLess(heading.y + heading.size, y + height - 21)
+                    self.assertGreater(points.y, y + 21)
 
     def test_answer_numbering_and_multiline_direction(self):
         for language, answer, expected in (

@@ -6,7 +6,8 @@ from typing import get_args
 import streamlit as st
 from pydantic import ValidationError
 
-from models.schemas import Game, GameCard, GameRequest
+from models.card_themes import card_backgrounds
+from models.schemas import DesignTheme, Game, GameCard, GameRequest
 from services import pdf_service
 
 from studio_ui import (
@@ -77,10 +78,11 @@ def request_widget(name: str, default: str | int) -> str | int:
         widget = st.text_area if name == "additional_info" else st.text_input
         return widget(label, value=default, key=name)
 
-    options = get_args(field.annotation)
+    options = get_args(DesignTheme if name == "theme" else field.annotation)
     widget = st.radio if name == "theme" else st.selectbox
     labels = {option: translate(option) for option in options}
-    return widget(label, options, index=options.index(default), format_func=labels.__getitem__, key=name)
+    index = options.index(default) if default in options else 0
+    return widget(label, options, index=index, format_func=labels.__getitem__, key=name)
 
 
 def validate_request(values: dict[str, str | int], stage: int) -> str | None:
@@ -196,7 +198,7 @@ def run_agent(operation: str, feedback: str = "") -> None:
     st.rerun()
 
 
-def card_markup(card: GameCard, number: int, show_answers: bool) -> str:
+def card_markup(card: GameCard, number: int, show_answers: bool, background: str) -> str:
     options = ""
     if card.card_type == "trivia" and card.options:
         options = "<ul>" + "".join(f"<li><bdi>{escape(option)}</bdi></li>" for option in card.options) + "</ul>"
@@ -204,7 +206,7 @@ def card_markup(card: GameCard, number: int, show_answers: bool) -> str:
     if show_answers and card.answer:
         answer = f'<p class="answer"><strong>{translate("answer")}</strong> · <bdi>{escape(card.answer)}</bdi></p>'
     return (
-        '<article class="game-card"><header>'
+        f'<article class="game-card" style="--paper:{background}"><header>'
         f'<span>{translate("card", number=number)} · {translate(card.card_type)}</span>'
         f'<span>{translate("points", points=card.points)}</span></header>'
         f'<p><bdi>{escape(card.content)}</bdi></p>{options}{answer}</article>'
@@ -221,9 +223,13 @@ def game_preview(game: Game, request: GameRequest) -> None:
         f'<p><bdi>{escape(game.instructions)}</bdi></p></div></section>'
     )
     show_answers = st.toggle(translate("answers"), key="show_answers")
-    cards = "".join(card_markup(card, number, show_answers) for number, card in enumerate(game.cards, 1))
+    backgrounds = card_backgrounds(request.theme)
+    cards = "".join(
+        card_markup(card, index + 1, show_answers, backgrounds[index % len(backgrounds)])
+        for index, card in enumerate(game.cards)
+    )
     st.html(
-        f'<div dir="{direction}" lang="{request.language}" class="card-grid" '
+        f'<div dir="{direction}" lang="{request.language}" class="card-grid" data-theme="{request.theme}" '
         f'style="{theme_style(request.theme)}">{cards}</div>'
     )
 
