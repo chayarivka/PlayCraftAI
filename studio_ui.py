@@ -6,7 +6,7 @@ from typing import get_args
 import streamlit as st
 
 from models.card_themes import THEMES, card_backgrounds
-from models.schemas import DesignTheme
+from models.schemas import DesignTheme, GameCard
 
 LABELS = {
     "title": ("Game title", "שם המשחק"),
@@ -37,7 +37,7 @@ LABELS = {
     "elegant": ("Elegant", "אלגנטי"),
     "royal": ("Royal", "יוקרתי"),
     "bloom": ("Bloom", "פריחה אומנותית"),
-    "theme_sample": ("What will you discover?", "מה תגלו?"),
+    "theme_sample": ("Which planet is called the Red Planet?", "איזה כוכב לכת נקרא כוכב הלכת האדום?"),
     "fun": ("Fun", "כיפי"),
     "classic": ("Classic", "קלאסי"),
     "intro": ("Create a card game for your group, then review and print it.",
@@ -266,22 +266,42 @@ def theme_style(theme: str) -> str:
     return style
 
 
-def theme_gallery() -> None:
-    samples = []
-    for theme in get_args(DesignTheme):
-        faces = '<div class="theme-face" aria-hidden="true"><span>✧</span></div>'
-        if theme != "elegant":
-            faces = "".join(
-                f'<div class="game-card theme-card-sample" style="--paper:{background}" aria-hidden="true">'
-                f'<header>{translate("card", number=1)}</header><p>{translate("theme_sample")}</p></div>'
-                for background in card_backgrounds(theme)
-            )
-            faces = f'<div class="theme-card-samples">{faces}</div>'
-        samples.append(
-            f'<article class="theme-sample" data-theme="{theme}" style="{theme_style(theme)}">'
-            f'{faces}<h3>{translate(theme)}</h3></article>'
+def card_markup(card: GameCard, number: int, show_answers: bool, background: str) -> str:
+    options = ""
+    if card.card_type == "trivia" and card.options:
+        options = "<ul>" + "".join(f"<li><bdi>{escape(option)}</bdi></li>" for option in card.options) + "</ul>"
+    answer = ""
+    if show_answers and card.answer:
+        answer = f'<p class="answer"><strong>{translate("answer")}</strong> · <bdi>{escape(card.answer)}</bdi></p>'
+    return (
+        f'<article class="game-card" style="--paper:{background}"><header>'
+        f'<span>{translate("card", number=number)} · {translate(card.card_type)}</span>'
+        f'<span>{translate("points", points=card.points)}</span></header>'
+        f'<p><bdi>{escape(card.content)}</bdi></p>{options}{answer}</article>'
+    )
+
+
+def theme_gallery(selected: str) -> DesignTheme:
+    themes = get_args(DesignTheme)
+    sample = GameCard(card_type="trivia", content=translate("theme_sample"), points=5)
+    panels = []
+    for theme in themes:
+        backgrounds = card_backgrounds(theme)
+        colors = THEMES[theme]
+        palette = backgrounds if theme == "bloom" else (colors["background"], colors["border"], colors["text"])
+        swatches = "".join(f'<span style="background:{color}"></span>' for color in palette)
+        panels.append(
+            f'<div class="theme-sample" data-theme="{theme}" style="{theme_style(theme)}">'
+            f'{card_markup(sample, 1, False, backgrounds[0])}'
+            f'<h3>{translate(theme)}</h3><div class="theme-swatches">{swatches}</div></div>'
         )
-    st.html(f'<div class="theme-grid">{"".join(samples)}</div>')
+    labels = {theme: translate(theme) for theme in themes}
+    with st.container(key="theme_picker"):
+        st.html(f'<div class="theme-grid" aria-hidden="true">{"".join(panels)}</div>')
+        return st.radio(
+            translate("theme"), themes, label_visibility="collapsed", key="theme",
+            index=themes.index(selected) if selected in themes else 0, format_func=labels.__getitem__,
+        )
 
 
 def request_summary(fields: tuple[str, ...], values: dict[str, str | int]) -> None:

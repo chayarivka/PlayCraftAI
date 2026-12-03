@@ -7,11 +7,11 @@ import streamlit as st
 from pydantic import ValidationError
 
 from models.card_themes import card_backgrounds
-from models.schemas import DesignTheme, Game, GameCard, GameRequest
+from models.schemas import Game, GameRequest
 from services import pdf_service
 
 from studio_ui import (
-    STAGES, brand_header, landing, loading_panel, progress, request_summary,
+    STAGES, brand_header, card_markup, landing, loading_panel, progress, request_summary,
     screen_content, success_panel, theme_gallery, theme_style, translate,
 )
 
@@ -78,11 +78,9 @@ def request_widget(name: str, default: str | int) -> str | int:
         widget = st.text_area if name == "additional_info" else st.text_input
         return widget(label, value=default, key=name)
 
-    options = get_args(DesignTheme if name == "theme" else field.annotation)
-    widget = st.radio if name == "theme" else st.selectbox
+    options = get_args(field.annotation)
     labels = {option: translate(option) for option in options}
-    index = options.index(default) if default in options else 0
-    return widget(label, options, index=index, format_func=labels.__getitem__, key=name)
+    return st.selectbox(label, options, index=options.index(default), format_func=labels.__getitem__, key=name)
 
 
 def validate_request(values: dict[str, str | int], stage: int) -> str | None:
@@ -114,9 +112,9 @@ def request_wizard() -> None:
                     label = translate("edit", step=translate(STAGES[index] + "_step"))
                     if column.button(label, key=f"edit_{STAGES[index]}"):
                         move_to_step(index)
+            elif stage == "design":
+                values["theme"] = theme_gallery(values["theme"])
             else:
-                if stage == "design":
-                    theme_gallery()
                 for row in STEP_FIELDS[step]:
                     if len(row) == 1:
                         name = row[0]
@@ -196,21 +194,6 @@ def run_agent(operation: str, feedback: str = "") -> None:
     finally:
         loading.empty()
     st.rerun()
-
-
-def card_markup(card: GameCard, number: int, show_answers: bool, background: str) -> str:
-    options = ""
-    if card.card_type == "trivia" and card.options:
-        options = "<ul>" + "".join(f"<li><bdi>{escape(option)}</bdi></li>" for option in card.options) + "</ul>"
-    answer = ""
-    if show_answers and card.answer:
-        answer = f'<p class="answer"><strong>{translate("answer")}</strong> · <bdi>{escape(card.answer)}</bdi></p>'
-    return (
-        f'<article class="game-card" style="--paper:{background}"><header>'
-        f'<span>{translate("card", number=number)} · {translate(card.card_type)}</span>'
-        f'<span>{translate("points", points=card.points)}</span></header>'
-        f'<p><bdi>{escape(card.content)}</bdi></p>{options}{answer}</article>'
-    )
 
 
 def game_preview(game: Game, request: GameRequest) -> None:
