@@ -1,10 +1,12 @@
 from base64 import b64encode
 from html import escape
 from pathlib import Path
+from typing import get_args
 
 import streamlit as st
 
-from services.pdf_service import THEMES
+from models.card_themes import THEMES, card_backgrounds
+from models.schemas import DesignTheme
 
 LABELS = {
     "title": ("Game title", "שם המשחק"),
@@ -33,6 +35,9 @@ LABELS = {
     "medium": ("Medium", "בינוני"),
     "hard": ("Hard", "קשה"),
     "elegant": ("Elegant", "אלגנטי"),
+    "royal": ("Royal", "יוקרתי"),
+    "bloom": ("Bloom", "פריחה אומנותית"),
+    "theme_sample": ("What will you discover?", "מה תגלו?"),
     "fun": ("Fun", "כיפי"),
     "classic": ("Classic", "קלאסי"),
     "intro": ("Create a card game for your group, then review and print it.",
@@ -255,17 +260,28 @@ def progress(current: int) -> None:
 
 def theme_style(theme: str) -> str:
     colors = THEMES[theme]
-    return f'--paper:{colors["background"]};--edge:{colors["border"]};--ink:{colors["text"]}'
+    style = f'--paper:{colors["background"]};--edge:{colors["border"]};--ink:{colors["text"]}'
+    if "accent" in colors:
+        style += f';--accent:{colors["accent"]}'
+    return style
 
 
 def theme_gallery() -> None:
-    samples = "".join(
-        f'<article class="theme-sample" style="{theme_style(theme)}">'
-        '<div class="theme-face" aria-hidden="true"><span>✧</span></div>'
-        f'<h3>{translate(theme)}</h3></article>'
-        for theme in THEMES
-    )
-    st.html(f'<div class="theme-grid">{samples}</div>')
+    samples = []
+    for theme in get_args(DesignTheme):
+        faces = '<div class="theme-face" aria-hidden="true"><span>✧</span></div>'
+        if theme != "elegant":
+            faces = "".join(
+                f'<div class="game-card theme-card-sample" style="--paper:{background}" aria-hidden="true">'
+                f'<header>{translate("card", number=1)}</header><p>{translate("theme_sample")}</p></div>'
+                for background in card_backgrounds(theme)
+            )
+            faces = f'<div class="theme-card-samples">{faces}</div>'
+        samples.append(
+            f'<article class="theme-sample" data-theme="{theme}" style="{theme_style(theme)}">'
+            f'{faces}<h3>{translate(theme)}</h3></article>'
+        )
+    st.html(f'<div class="theme-grid">{"".join(samples)}</div>')
 
 
 def request_summary(fields: tuple[str, ...], values: dict[str, str | int]) -> None:

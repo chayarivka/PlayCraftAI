@@ -10,6 +10,7 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont, TTFError
 from reportlab.pdfgen import canvas
 
+from models.card_themes import THEMES, card_backgrounds
 from models.schemas import Game, GameRequest
 
 
@@ -18,24 +19,6 @@ PAGE_WIDTH, PAGE_HEIGHT = A4
 SHEET_MARGIN = 40
 SHEET_WIDTH = PAGE_WIDTH - 2 * SHEET_MARGIN
 LINE_SPACING = 1.4
-
-THEMES = {
-    "elegant": {
-        "background": "#F8E8E3",
-        "border": "#B88B7B",
-        "text": "#594039"
-    },
-    "fun": {
-        "background": "#E3F2FD",
-        "border": "#42A5F5",
-        "text": "#174A75"
-    },
-    "classic": {
-        "background": "#FFFFFF",
-        "border": "#555555",
-        "text": "#222222"
-    }
-}
 
 
 def font_paths() -> Iterator[Path]:
@@ -180,8 +163,66 @@ def draw_instructions(pdf: canvas.Canvas, game: Game, request: GameRequest,
     pdf.showPage()
 
 
+def draw_royal_frame(pdf: canvas.Canvas, x: float, y: float,
+                     width: float, height: float, theme: dict[str, str]) -> None:
+    pdf.saveState()
+    pdf.setStrokeColor(colors.HexColor(theme["border"]))
+    pdf.setFillColor(colors.HexColor(theme["border"]))
+    pdf.setLineWidth(.55)
+    pdf.roundRect(x + 4, y + 4, width - 8, height - 8, 7)
+    for cx in (x + 10, x + width - 10):
+        for cy in (y + 10, y + height - 10):
+            diamond = pdf.beginPath()
+            diamond.moveTo(cx, cy + 2)
+            diamond.lineTo(cx + 2, cy)
+            diamond.lineTo(cx, cy - 2)
+            diamond.lineTo(cx - 2, cy)
+            diamond.close()
+            pdf.drawPath(diamond, fill=1, stroke=0)
+    cx, cy = x + width / 2, y + height - 14
+    sparkle = pdf.beginPath()
+    sparkle.moveTo(cx, cy + 4)
+    sparkle.curveTo(cx + 1, cy + 1, cx + 1, cy + 1, cx + 4, cy)
+    sparkle.curveTo(cx + 1, cy - 1, cx + 1, cy - 1, cx, cy - 4)
+    sparkle.curveTo(cx - 1, cy - 1, cx - 1, cy - 1, cx - 4, cy)
+    sparkle.curveTo(cx - 1, cy + 1, cx - 1, cy + 1, cx, cy + 4)
+    pdf.drawPath(sparkle, fill=1, stroke=0)
+    pdf.line(x + 20, y + height - 45, x + width - 20, y + height - 45)
+    pdf.restoreState()
+
+
+def draw_bloom_sprig(pdf: canvas.Canvas, x: float, y: float,
+                     angle: int, theme: dict[str, str]) -> None:
+    pdf.saveState()
+    pdf.translate(x, y)
+    pdf.rotate(angle)
+    pdf.setStrokeColor(colors.HexColor(theme["text"]))
+    pdf.setFillColor(colors.HexColor(theme["accent"]))
+    pdf.setLineWidth(.55)
+    sprig = pdf.beginPath()
+    sprig.moveTo(0, 0)
+    sprig.curveTo(5, 7, 13, 10, 25, 11)
+    sprig.moveTo(5, 5)
+    sprig.curveTo(2, 12, 8, 15, 10, 15)
+    sprig.curveTo(11, 11, 9, 8, 5, 5)
+    sprig.moveTo(10, 8)
+    sprig.curveTo(16, 16, 22, 15, 25, 11)
+    sprig.curveTo(20, 10, 16, 9, 10, 8)
+    sprig.moveTo(9, 7)
+    sprig.curveTo(17, 9, 20, 7, 21, 4)
+    sprig.curveTo(16, 2, 12, 4, 9, 7)
+    pdf.drawPath(sprig)
+    pdf.circle(25, 5, 1.4, stroke=0, fill=1)
+    pdf.circle(29, 8, .8, stroke=0, fill=1)
+    pdf.restoreState()
+
+
 def draw_cards(pdf: canvas.Canvas, game: Game, request: GameRequest,
                theme: dict[str, str]) -> None:
+    backgrounds = card_backgrounds(request.theme)
+    royal = request.theme == "royal"
+    bloom = request.theme == "bloom"
+    side_padding = 12 if royal or bloom else 10
     margin = 25
     gap = 8
 
@@ -195,13 +236,18 @@ def draw_cards(pdf: canvas.Canvas, game: Game, request: GameRequest,
         x = margin + col * (card_width + gap)
         y = PAGE_HEIGHT - margin - (row + 1) * card_height - row * gap
 
-        pdf.setFillColor(colors.HexColor(theme["background"]))
+        pdf.setFillColor(colors.HexColor(backgrounds[index % len(backgrounds)]))
         pdf.setStrokeColor(colors.HexColor(theme["border"]))
 
         pdf.roundRect(
             x, y, card_width, card_height,
-            10, stroke=1, fill=1
+            13 if bloom else 10, stroke=1, fill=1
         )
+        if royal:
+            draw_royal_frame(pdf, x, y, card_width, card_height, theme)
+        elif bloom:
+            draw_bloom_sprig(pdf, x + 8, y + card_height - 21, 0, theme)
+            draw_bloom_sprig(pdf, x + card_width - 8, y + 21, 180, theme)
 
         label = (
             f"קלף {index + 1}"
@@ -209,10 +255,11 @@ def draw_cards(pdf: canvas.Canvas, game: Game, request: GameRequest,
             else f"Card {index + 1}"
         )
 
+        text_width = card_width - 2 * side_padding
         top = draw_text(
-            pdf, label, x + 10,
-            y + card_height - 12,
-            card_width - 20,
+            pdf, label, x + side_padding,
+            y + card_height - (23 if royal else 17 if bloom else 12),
+            text_width,
             request.language,
             size=12,
             color=theme["text"],
@@ -224,13 +271,14 @@ def draw_cards(pdf: canvas.Canvas, game: Game, request: GameRequest,
             if request.language == "he"
             else f"{card.points} points"
         )
-        text_width = card_width - 20
-        bottom = y + 12
+        bottom = y + (24 if bloom else 12)
         for reduction in range(4):
+            content_gap = 15 - (4 if royal or bloom else 3) * reduction
+            option_gap = 8 - (2 if royal or bloom else 1) * reduction
             blocks = [
-                (card.content, 13 - reduction, 15 - 3 * reduction),
-                *((option, 11 - reduction, 8 - reduction) for option in card.options),
-                (points, 10, 6),
+                (card.content, 13 - reduction, content_gap),
+                *((option, 11 - reduction, option_gap) for option in card.options),
+                (points, 10, 2 if bloom else 6),
             ]
             layout = [
                 (wrap_text(value, text_width, request.language, size), size, gap)
@@ -247,13 +295,13 @@ def draw_cards(pdf: canvas.Canvas, game: Game, request: GameRequest,
 
         for lines, size, gap in layout[:-1]:
             top = draw_lines(
-                pdf, lines, x + 10, top - gap, text_width,
+                pdf, lines, x + side_padding, top - gap, text_width,
                 request.language, size, theme["text"], centered=True
             )
 
         lines, size, _ = layout[-1]
         draw_lines(
-            pdf, lines, x + 10, bottom + len(lines) * size * LINE_SPACING, text_width,
+            pdf, lines, x + side_padding, bottom + len(lines) * size * LINE_SPACING, text_width,
             request.language, size, theme["text"], centered=True
         )
 
@@ -345,7 +393,7 @@ def draw_score_sheet(pdf: canvas.Canvas, request: GameRequest,
                 draw_text(
                     pdf, header, x + 3, y - 5,
                     width - 6, request.language,
-                    centered=True
+                    centered=True, color=theme.get("header_text", "#222222")
                 )
 
                 x += width
@@ -390,10 +438,13 @@ def generate_pdf(game: Game, request: GameRequest,
 
     pdf.setTitle(game.title)
 
-    draw_instructions(pdf, game, request, theme)
+    sheet_theme = theme
+    if request.theme == "royal":
+        sheet_theme = {**theme, "text": theme["accent"], "header_text": theme["text"]}
+    draw_instructions(pdf, game, request, sheet_theme)
     draw_cards(pdf, game, request, theme)
-    draw_answers(pdf, game, request, theme)
-    draw_score_sheet(pdf, request, theme)
+    draw_answers(pdf, game, request, sheet_theme)
+    draw_score_sheet(pdf, request, sheet_theme)
 
     pdf.save()
 

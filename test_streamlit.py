@@ -54,7 +54,7 @@ class StreamlitWorkflowTests(unittest.TestCase):
             self.app.text_input(key="title").input("  Garden quiz  ")
             self.app.number_input(key="card_count").set_value(1)
             self.click("next")
-            self.app.radio(key="theme").set_value("fun")
+            self.app.radio(key="theme").set_value("bloom")
             self.click("next")
         self.click("generate")
 
@@ -94,7 +94,7 @@ class StreamlitWorkflowTests(unittest.TestCase):
                 self.app.text_input(key="title").input(DRAFT.title)
                 self.app.number_input(key="card_count").set_value(1).run()
             elif step == 2:
-                self.app.radio(key="theme").set_value("fun").run()
+                self.app.radio(key="theme").set_value("bloom").run()
             draft = self.app.session_state.draft.copy()
             self.assert_language_round_trip(
                 f'<h1 class="wizard-title">{english}</h1>',
@@ -165,14 +165,15 @@ class StreamlitWorkflowTests(unittest.TestCase):
                 self.app.text_area(key="additional_info").input("Include local plants.")
                 self.app.selectbox(key="language").select("he")
             elif step == 2:
-                for theme in ("Elegant", "Fun", "Classic"):
+                for theme in ("Elegant", "Royal", "Bloom"):
                     self.assertIn(theme, self.markup())
-                self.app.radio(key="theme").set_value("classic")
+                self.assertEqual(self.app.radio(key="theme").options, ["Elegant", "Royal", "Bloom"])
+                self.app.radio(key="theme").set_value("royal")
             else:
                 break
             self.click("next")
         self.assertTrue(set(GameRequest.model_fields).issubset(visited))
-        for value in ("Garden quiz", "Camp", "18", "Hebrew", "Classic", "Include local plants."):
+        for value in ("Garden quiz", "Camp", "18", "Hebrew", "Royal", "Include local plants."):
             self.assertIn(value, self.markup())
         self.click("edit_content")
         self.assertEqual(self.app.text_input(key="title").value, "Garden quiz")
@@ -184,7 +185,7 @@ class StreamlitWorkflowTests(unittest.TestCase):
         self.assertEqual(self.app.text_input(key="title").value, "Garden quiz")
         self.assertEqual(self.app.selectbox(key="language").value, "he")
         self.click("next")
-        self.assertEqual(self.app.radio(key="theme").value, "classic")
+        self.assertEqual(self.app.radio(key="theme").value, "royal")
         self.click("next")
         self.assertIn("Include local plants.", self.markup())
         self.agent.start_game.assert_not_called()
@@ -207,7 +208,7 @@ class StreamlitWorkflowTests(unittest.TestCase):
         self.generate()
         request = self.agent.start_game.call_args.args[0]
         self.assertIsInstance(request, GameRequest)
-        self.assertEqual((request.title, request.theme, request.card_count), ("Garden quiz", "fun", 1))
+        self.assertEqual((request.title, request.theme, request.card_count), ("Garden quiz", "bloom", 1))
         self.assertEqual(self.app.session_state.thread_id, "test-thread")
         for text in ("Garden quiz", DRAFT.instructions, "Card 1", "Trivia", "Points 2", "Basil"):
             self.assertIn(text, self.markup())

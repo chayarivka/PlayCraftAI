@@ -7,7 +7,8 @@ CardType = Literal["trivia", "riddle", "task"]
 GameType = Literal["trivia", "riddle", "task", "mixed"]
 Language = Literal["he", "en"]
 Difficulty = Literal["easy", "medium", "hard", "mixed"]
-DesignTheme = Literal["elegant", "fun", "classic"]
+DesignTheme = Literal["elegant", "royal", "bloom"]
+LegacyDesignTheme = Literal["fun", "classic"]
 
 
 class GameRequest(BaseModel):
@@ -21,7 +22,7 @@ class GameRequest(BaseModel):
     game_type: GameType
     difficulty: Difficulty
     language: Language
-    theme: DesignTheme
+    theme: DesignTheme | LegacyDesignTheme
     additional_info: str = ""
 
 
