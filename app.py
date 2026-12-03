@@ -1,3 +1,4 @@
+from contextlib import nullcontext
 from html import escape
 import re
 from typing import get_args
@@ -9,7 +10,7 @@ from models.schemas import Game, GameCard, GameRequest
 from services import pdf_service
 
 from studio_ui import (
-    STAGES, brand_header, card_motion, landing, progress, request_summary,
+    STAGES, brand_header, landing, loading_panel, progress, request_summary,
     screen_content, success_panel, theme_gallery, theme_style, translate,
 )
 
@@ -144,7 +145,12 @@ def request_wizard() -> None:
                         return
                     reset_game()
                     state.request = request
-                    run_agent("generating")
+                    queue_generation("generating")
+
+
+def queue_generation(operation: str, feedback: str = "") -> None:
+    st.session_state.update(status=operation, human_feedback=feedback)
+    st.rerun()
 
 
 def run_agent(operation: str, feedback: str = "") -> None:
@@ -153,9 +159,11 @@ def run_agent(operation: str, feedback: str = "") -> None:
         status=operation, approved=False, pdf_bytes=None, workflow_error=None,
         validation_errors=(), human_feedback=feedback,
     )
+    loading = st.empty()
+    if operation != "approving":
+        loading.html(loading_panel())
     try:
-        st.html(card_motion())
-        with st.spinner(translate(operation)):
+        with st.spinner(translate("approving")) if operation == "approving" else nullcontext():
             # Load configuration on demand so the form works without API credentials.
             from services import game_service
 
@@ -183,6 +191,8 @@ def run_agent(operation: str, feedback: str = "") -> None:
             str(error) == "OPENAI_API_KEY is missing"
         ) else "agent_error"
         state.update(status="error", workflow_error=message, game=None)
+    finally:
+        loading.empty()
     st.rerun()
 
 
@@ -232,7 +242,7 @@ def review_controls() -> None:
         if submitted:
             if feedback:
                 st.session_state.feedback_open = False
-                run_agent("revising", feedback)
+                queue_generation("revising", feedback)
             else:
                 st.error(translate("feedback_required"))
 
@@ -280,6 +290,8 @@ def main() -> None:
         request_wizard()
         if state.status != "setup":
             st.button(translate("new"), key="new_game", on_click=start_wizard)
+    elif state.status in {"generating", "revising"}:
+        run_agent(state.status, state.human_feedback)
     elif state.status == "review":
         with screen_content("review"):
             game_preview(state.game, state.request)
